@@ -1,0 +1,3 @@
+Improve astroid's inference for simplejson & json
+
+Closes #75

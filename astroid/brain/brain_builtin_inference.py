@@ -1075,6 +1075,46 @@ def _infer_copy_method(
     raise UseInferenceDefault
 
 
+def _is_json_loads_call(node: nodes.Call) -> bool:
+    """Catch calls to json.loads() or simplejson.loads()."""
+    if not isinstance(node.func, nodes.Attribute) or node.func.attrname != "loads":
+        return False
+
+    inferred = util.safe_infer(node.func.expr)
+    if inferred is None or not isinstance(inferred, nodes.Module):
+        return False
+
+    return inferred.name in ("json", "simplejson")
+
+
+def _infer_json_loads_call(
+    node: nodes.Call, context: InferenceContext | None = None, **kwargs: Any
+) -> Iterator[ConstFactoryResult | util.UninferableBase]:
+    """Infer json.loads/simplejson.loads calls with a literal string argument."""
+    import json
+
+    if node.keywords:
+        raise UseInferenceDefault
+
+    if not node.args:
+        raise UseInferenceDefault
+
+    inferred_arg = util.safe_infer(node.args[0], context=context)
+    if inferred_arg is None or not isinstance(inferred_arg, nodes.Const):
+        raise UseInferenceDefault
+    if not isinstance(inferred_arg.value, str):
+        raise UseInferenceDefault
+
+    try:
+        parsed = json.loads(inferred_arg.value)
+    except ValueError as exc:
+        raise UseInferenceDefault from exc
+
+    new_node = nodes.const_factory(parsed)
+    new_node.parent = node
+    return iter([new_node])
+
+
 def _is_str_format_call(node: nodes.Call) -> bool:
     """Catch calls to str.format()."""
     if not (isinstance(node.func, nodes.Attribute) and node.func.attrname == "format"):
@@ -1192,4 +1232,10 @@ def register(manager: AstroidManager) -> None:
         nodes.Call,
         inference_tip(_infer_str_format_call),
         _is_str_format_call,
+    )
+
+    manager.register_transform(
+        nodes.Call,
+        inference_tip(_infer_json_loads_call),
+        _is_json_loads_call,
     )

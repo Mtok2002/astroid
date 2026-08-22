@@ -156,3 +156,88 @@ class Number:
 """)
         inferit = function_def.infer_call_result(function_def, context=None)
         assert [a.name for a in inferit] == [util.Uninferable]
+
+
+class TestJsonLoadsInference:
+    """https://github.com/pylint-dev/astroid/issues/75"""
+
+    @pytest.mark.parametrize(
+        "code,expected",
+        [
+            pytest.param("""import json\njson.loads('"test"')""", "test", id="str"),
+            pytest.param("""import json\njson.loads('42')""", 42, id="int"),
+            pytest.param("""import json\njson.loads('3.14')""", 3.14, id="float"),
+            pytest.param("""import json\njson.loads('true')""", True, id="bool-true"),
+            pytest.param("""import json\njson.loads('null')""", None, id="null"),
+            pytest.param(
+                """import json as j\nj.loads('"test"')""", "test", id="aliased-import"
+            ),
+            pytest.param(
+                """
+                import json
+                s = '"test"'
+                json.loads(s)
+                """,
+                "test",
+                id="via-variable",
+            ),
+        ],
+    )
+    def test_json_loads_literal(self, code, expected):
+        node: nodes.Call = _extract_single_node(code)
+        inferred = next(node.infer())
+        assert isinstance(inferred, nodes.Const)
+        assert inferred.value == expected
+
+    def test_json_loads_dict(self):
+        node: nodes.Call = _extract_single_node(
+            """import json\njson.loads('{"a": 1, "b": [1, 2, "c"]}')"""
+        )
+        inferred = next(node.infer())
+        assert isinstance(inferred, nodes.Dict)
+        as_dict = {k.value: v for k, v in inferred.items}
+        assert as_dict["a"].value == 1
+        assert [v.value for v in as_dict["b"].elts] == [1, 2, "c"]
+
+    @pytest.mark.parametrize(
+        "code",
+        [
+            pytest.param(
+                """
+                import json
+                def get(): ...
+                json.loads(get())
+                """,
+                id="non-literal-argument",
+            ),
+            pytest.param(
+                """import json\njson.loads('not valid json')""", id="invalid-json"
+            ),
+            pytest.param(
+                """import json\njson.loads('"test"', object_hook=dict)""",
+                id="object-hook-kwarg",
+            ),
+            pytest.param(
+                """import json\njson.loads()""",
+                id="no-arguments",
+            ),
+        ],
+    )
+    def test_json_loads_uninferable(self, code):
+        node: nodes.Call = _extract_single_node(code)
+        inferred = next(node.infer())
+        assert inferred is util.Uninferable
+
+    def test_json_loads_unrelated_loads_method_unaffected(self):
+        """A ``.loads()`` call on an unrelated class must not be hijacked."""
+        node: nodes.Call = _extract_single_node(
+            """
+            class Foo:
+                def loads(self, x):
+                    return 1
+            Foo().loads('"test"') #@
+            """
+        )
+        inferred = next(node.infer())
+        assert isinstance(inferred, nodes.Const)
+        assert inferred.value == 1
