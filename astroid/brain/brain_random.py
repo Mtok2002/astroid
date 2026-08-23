@@ -56,6 +56,10 @@ def infer_random_sample(node, context: InferenceContext | None = None):
     if len(node.args) != 2:
         raise UseInferenceDefault
 
+    inferred_callee = safe_infer(node.func, context=context)
+    if not inferred_callee or inferred_callee.qname() != "random.Random.sample":
+        raise UseInferenceDefault
+
     inferred_length = safe_infer(node.args[1], context=context)
     if not isinstance(inferred_length, nodes.Const):
         raise UseInferenceDefault
