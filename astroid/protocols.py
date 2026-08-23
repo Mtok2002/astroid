@@ -309,6 +309,19 @@ def tl_infer_binary_op(
             )
         )
         yield node
+    elif (
+        operator == "+="
+        and isinstance(self, nodes.List)
+        and isinstance(other, (nodes.List, nodes.Tuple, nodes.Set))
+    ):
+        node = self.__class__(parent=opnode)
+        node.elts = list(
+            itertools.chain(
+                _filter_uninferable_nodes(self.elts, context),
+                _filter_uninferable_nodes(other.elts, context),
+            )
+        )
+        yield node
     elif isinstance(other, nodes.Const) and operator == "*":
         if not isinstance(other.value, int):
             yield not_implemented

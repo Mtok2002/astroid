@@ -1249,6 +1249,54 @@ class InferenceTest(resources.SysPathSetup, unittest.TestCase):
         self.assertEqual(inferred[0].elts[0].value, 1)
         self.assertEqual(inferred[0].elts[1].value, 2)
 
+    def test_binary_op_list_iadd_tuple(self) -> None:
+        """Regression test for https://github.com/pylint-dev/astroid/issues/139.
+
+        ``list.__iadd__`` (unlike ``list.__add__``) accepts any iterable on
+        its right-hand side, so augmented-assigning a tuple onto a list must
+        not be reported as an unsupported binary operation.
+        """
+        node = extract_node(
+            """
+        lines = []
+        lines += (1, 2, 3) #@
+        """
+        )
+        self.assertEqual(node.type_errors(), [])
+        inferred = list(node.infer())
+        self.assertEqual(len(inferred), 1)
+        self.assertIsInstance(inferred[0], nodes.List)
+        self.assertEqual([elt.value for elt in inferred[0].elts], [1, 2, 3])
+
+    def test_binary_op_list_iadd_set(self) -> None:
+        """``list += set`` is valid too, via ``list.__iadd__``."""
+        node = extract_node(
+            """
+        lines = [1]
+        lines += {2, 3} #@
+        """
+        )
+        self.assertEqual(node.type_errors(), [])
+        inferred = list(node.infer())
+        self.assertEqual(len(inferred), 1)
+        self.assertIsInstance(inferred[0], nodes.List)
+        self.assertEqual([elt.value for elt in inferred[0].elts], [1, 2, 3])
+
+    def test_binary_op_list_add_tuple_is_still_a_type_error(self) -> None:
+        """Unlike ``+=``, plain ``+`` still requires matching types.
+
+        ``[] + ()`` really does raise ``TypeError`` at runtime, so the fix
+        for the ``+=`` case above must not affect the non-augmented
+        operator.
+        """
+        node = extract_node("[] + (1, 2, 3) #@")
+        errors = node.type_errors()
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(
+            str(errors[0]),
+            "unsupported operand type(s) for +: 'list' and 'tuple'",
+        )
+
     def test_binary_op_custom_class(self) -> None:
         code = """
         class myarray:
